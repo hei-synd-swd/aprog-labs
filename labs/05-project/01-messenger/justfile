@@ -32,9 +32,25 @@ reference port="5252":
 server port="5252":
     cargo run -q -p messenger-server '--' {{port}}
 
-# a member, in a window (given, no source): `just client`
+# Clients are windows: they start in the background and leave the terminal free.
+
+# a member, in a window (given, no source): `just client`, `just client 127.0.0.1:5253 alice`
+[unix]
 client addr="127.0.0.1:5252" nick="":
-    ./bin/client{{ext}} {{addr}} {{nick}}
+    ./bin/client{{ext}} {{addr}} {{nick}} &
+
+[windows]
+client addr="127.0.0.1:5252" nick="":
+    Start-Process ./bin/client{{ext}} -ArgumentList '{{addr}} {{nick}}'
+
+# several members on port 5252, one window each: `just clients`, `just clients ann bob`
+[unix]
+clients +nicks="alice bob carol":
+    for nick in {{nicks}}; do ./bin/client{{ext}} 127.0.0.1:5252 "$nick" & done
+
+[windows]
+clients +nicks="alice bob carol":
+    foreach ($nick in '{{nicks}}'.Split(' ')) { Start-Process ./bin/client{{ext}} -ArgumentList "127.0.0.1:5252 $nick" }
 
 # check a running server, rule by rule: `just tester`
 tester addr="127.0.0.1:5252":

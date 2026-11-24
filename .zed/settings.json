@@ -108,7 +108,6 @@
           "labs/03-conc/04-minibus/Cargo.toml",
           "labs/03-conc/05-ttt/Cargo.toml",
           "labs/04-dbg/rust-mystery/Cargo.toml",
-          "labs/05-project/01-messenger/Cargo.toml",
         ],
       },
     },

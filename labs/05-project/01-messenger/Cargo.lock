@@ -11,4 +11,9 @@ name = "messenger-server"
 version = "0.1.0"
 dependencies = [
  "messenger-core",
+ "minibus",
 ]
+
+[[package]]
+name = "minibus"
+version = "0.1.0"
