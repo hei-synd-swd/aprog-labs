@@ -48,3 +48,9 @@ desktop.ini
 # ---- Env / secrets ----
 .env
 .env.local
+
+# ---- Zed per-folder windows (just ex-start / lab-start copy these in) ----
+exercises/.zed/
+exercises/AGENTS.md
+labs/**/.zed/
+labs/**/AGENTS.md

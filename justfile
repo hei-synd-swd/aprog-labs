@@ -61,19 +61,27 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
 # install required sw (Rust toolchain + GitHub CLI + LangQuest)
 [windows]
-@install:
-  echo "Install Rust (rustup)"
-  where cargo >nul 2>nul || winget install --id Rustlang.Rustup -e --accept-source-agreements --accept-package-agreements
-  echo "Install GitHub CLI (gh)"
-  where gh >nul 2>nul || winget install --id GitHub.cli -e --accept-source-agreements --accept-package-agreements
-  echo "Authenticate GitHub CLI (gh) - required by LangQuest"
-  gh auth status >nul 2>nul || gh auth login
-  echo "Install LangQuest"
-  "%USERPROFILE%\.cargo\bin\cargo" install --git {{lq_github}}
+[script('powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File')]
+[extension('.ps1')]
+install:
+  Write-Host "Install Rust (rustup)"
+  if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { winget install --id Rustlang.Rustup -e --accept-source-agreements --accept-package-agreements }
+  Write-Host "Install GitHub CLI (gh)"
+  if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { winget install --id GitHub.cli -e --accept-source-agreements --accept-package-agreements }
+  # winget installs don't reach this session's PATH, reload it from the registry
+  $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+  Write-Host "Authenticate GitHub CLI (gh) - required by LangQuest"
+  gh auth status *> $null
+  if ($LASTEXITCODE -ne 0) { gh auth login }
+  Write-Host "Install LangQuest"
+  & "$env:USERPROFILE\.cargo\bin\cargo" install --git {{lq_github}}
 
-# start LangQuest on the exercises
-@ex-start dir=exercises_dir:
+# open the exercises in their own Zed window, then start LangQuest
+@ex-start dir=exercises_dir: (_zed-open dir)
   lq --repo {{dir}}
+
+# open one lab in its own Zed window (e.g. just lab-start 04-minibus)
+lab-start name: (_zed-open name)
 
 # print current exercise and overall progress
 @ex-status dir=exercises_dir:
@@ -135,6 +143,53 @@ ide-setup:
   $settings = (Get-Content "$root/.zed/settings.json" -Raw) -replace '(?s)("linkedProjects": \[\r?\n).*?(\r?\n *\],)', "`${1}$entries`${2}"
   [IO.File]::WriteAllText("$root/.zed/settings.json", $settings)
   Write-Host ".zed/settings.json linkedProjects written"
+
+# open a folder (path, or lab name under labs/*/) as its own Zed project: Zed only reads
+# .zed/ and AGENTS.md from the opened root, so copy them in (gitignored), keeping only
+# the linkedProjects inside that folder. Fewer projects = faster rust-analyzer start.
+[unix]
+_zed-open target:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  d="{{target}}"; d="${d%/}"
+  if [ ! -d "$d" ]; then
+    m=$(find {{labs_dir}} -mindepth 2 -maxdepth 2 -type d -name "$d")
+    [ -n "$m" ] && [ "$(printf '%s\n' "$m" | wc -l)" -eq 1 ] || { echo "no unique lab '$d' in {{labs_dir}}/*/"; exit 1; }
+    d="$m"
+  fi
+  mkdir -p "$d/.zed"
+  awk -v p="\"$d/" '
+    /"linkedProjects": \[/ { print; inl = 1; next }
+    inl && /^ *\],/ { inl = 0 }
+    inl { i = index($0, p); if (!i) next; $0 = substr($0, 1, i) substr($0, i + length(p)) }
+    { print }' .zed/settings.json > "$d/.zed/settings.json"
+  cp AGENTS.md "$d/AGENTS.md"
+  if command -v zed >/dev/null 2>&1; then zed "$d"; else echo "zed CLI not found, open $d in Zed"; fi
+
+# open a folder as its own Zed project: same rules as the unix recipe above
+[windows]
+[script('powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File')]
+[extension('.ps1')]
+_zed-open target:
+  $root = "{{project_dir}}"
+  $d = "{{target}}".Replace('\', '/').TrimEnd('/')
+  if (-not (Test-Path "$root/$d" -PathType Container)) {
+    $m = @(Get-ChildItem "$root/{{labs_dir}}" -Directory | Get-ChildItem -Directory -Filter $d)
+    if ($m.Count -ne 1) { Write-Host "no unique lab '$d' in {{labs_dir}}/*/"; exit 1 }
+    $d = $m[0].FullName.Substring($root.Length + 1).Replace('\', '/')
+  }
+  New-Item -ItemType Directory -Force "$root/$d/.zed" | Out-Null
+  $p = "`"$d/"
+  $inl = $false
+  $lines = foreach ($line in Get-Content "$root/.zed/settings.json") {
+    if ($line -match '"linkedProjects": \[') { $inl = $true; $line; continue }
+    if ($inl -and $line -match '^ *\],') { $inl = $false }
+    if ($inl) { if ($line.Contains($p)) { $line.Replace($p, '"') }; continue }
+    $line
+  }
+  [IO.File]::WriteAllText("$root/$d/.zed/settings.json", ($lines -join "`n") + "`n")
+  Copy-Item "$root/AGENTS.md" "$root/$d/AGENTS.md"
+  if (Get-Command zed -ErrorAction SilentlyContinue) { zed "$root/$d" } else { Write-Host "zed CLI not found, open $d in Zed" }
 
 # remove build artifacts and generated files (keeps LangQuest progress)
 [unix]

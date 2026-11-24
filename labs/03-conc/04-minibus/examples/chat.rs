@@ -23,10 +23,12 @@ fn main() {
 
     let incoming: Channel<String> = Channel::new("incoming"); // lines from the peer
     let outgoing: Channel<String> = Channel::new("outgoing"); // lines we type
-    let in_sub = incoming.subscribe();
-    let out_sub = outgoing.subscribe();
+    let in_sub = incoming.subscribe(); // read end of `incoming` (used by main, TODO 2)
+    let out_sub = outgoing.subscribe(); // read end of `outgoing` (used by the writer)
 
     // Reader thread: socket -> `incoming` bus.
+    // publish end of `incoming`: a clone shares the subscribers, so publishing
+    // here reaches `in_sub`
     let reader_bus = incoming.clone();
     let read_socket = stream.try_clone().expect("clone socket");
     thread::spawn(move || {
@@ -59,8 +61,9 @@ fn main() {
     });
 
     // Main thread: print what the peer sent, Ctrl-C to quit.
-    // TODO 2 - consume `in_sub`: loop over the subscriber and print every
-    //          message it yields as  peer> <message>
+    // TODO 2 - `in_sub` (top of main) is the `Subscriber` of `incoming`, it
+    //          receives what TODO 1 publishes. Loop over it with `for` and
+    //          print every message as  "peer> <message>"
     todo!()
 }
 
